@@ -11,6 +11,7 @@ assumption valid; block hit rate is then also the byte hit rate.
 from __future__ import annotations
 
 import gzip
+
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -106,6 +107,8 @@ def synthetic(segments: list[dict], seed: int = 0, name: str = "synthetic") -> T
     segments: list of dicts, e.g.
         {"kind": "zipf", "n": 200_000, "universe": 20_000, "alpha": 0.9, "ws": 0}
         {"kind": "scan", "n": 50_000,  "universe": 60_000, "ws": 2}
+        {"kind": "mix",  "n": 100_000, "universe": 20_000, "alpha": 0.9, "ws": 0,
+         "scan_frac": 0.3, "scan_universe": 200_000}      # hot set + background scan
     'ws' picks a working-set id; segments with the same ws share keys, so you can
     shift away and come back.
     """
@@ -117,6 +120,11 @@ def synthetic(segments: list[dict], seed: int = 0, name: str = "synthetic") -> T
             seg = _zipf_segment(rng, s["n"], s["universe"], s.get("alpha", 0.9), off)
         elif s["kind"] == "scan":
             seg = _scan_segment(s["n"], s["universe"], off)
+        elif s["kind"] == "mix":
+            # hot zipf set with a background sequential scan interleaved (e.g. backup over OLTP)
+            z = _zipf_segment(rng, s["n"], s["universe"], s.get("alpha", 0.9), off)
+            sc = _scan_segment(s["n"], s.get("scan_universe", 10 * s["universe"]), off + s["universe"])
+            seg = np.where(rng.random(s["n"]) < s.get("scan_frac", 0.3), sc, z)
         elif s["kind"] == "uniform":
             seg = off + rng.integers(0, s["universe"], size=s["n"])
         else:
